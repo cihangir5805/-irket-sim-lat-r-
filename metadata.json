@@ -1,0 +1,6 @@
+{
+  "name": "Company Simulator",
+  "description": "Şirket Simülatörü — Marketlerini büyüt, yükseltmeleri 50. seviyeye çıkar, canlı sohbet et, liderlik tablosunda yarış ve AdMob ödüllü reklamlarla ekstra gelir kazan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

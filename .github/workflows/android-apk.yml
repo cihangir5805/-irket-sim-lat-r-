@@ -1,0 +1,121 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      admob_is_testing:
+        description: "Use Google official test ads ('true' for test APK, 'false' for live AdMob IDs)"
+        required: false
+        default: ""
+
+jobs:
+  build-android-apk:
+    name: Build Company Simulator APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Configure AdMob environment from GitHub Secrets
+        env:
+          SECRET_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          SECRET_APP_OPEN_ID: ${{ secrets.ADMOB_APP_OPEN_AD_UNIT_ID }}
+          SECRET_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_AD_UNIT_ID }}
+          SECRET_IS_TESTING: ${{ secrets.ADMOB_IS_TESTING }}
+          INPUT_IS_TESTING: ${{ github.event.inputs.admob_is_testing }}
+        run: |
+          APP_ID="${SECRET_APP_ID:-ca-app-pub-6734599859746684~8228313411}"
+          REWARDED_ID="${SECRET_REWARDED_ID:-ca-app-pub-6734599859746684/7150201314}"
+          APP_OPEN_ID="${SECRET_APP_OPEN_ID:-}"
+
+          if [ -n "$INPUT_IS_TESTING" ]; then
+            IS_TESTING="$INPUT_IS_TESTING"
+          elif [ -n "$SECRET_IS_TESTING" ]; then
+            IS_TESTING="$SECRET_IS_TESTING"
+          elif [ -n "$APP_OPEN_ID" ]; then
+            IS_TESTING="false"
+          else
+            IS_TESTING="true"
+          fi
+
+          cat > .env <<EOF
+          VITE_ADMOB_APP_ID="$APP_ID"
+          VITE_ADMOB_APP_OPEN_AD_UNIT_ID="$APP_OPEN_ID"
+          VITE_ADMOB_REWARDED_AD_UNIT_ID="$REWARDED_ID"
+          VITE_ADMOB_IS_TESTING="$IS_TESTING"
+          EOF
+
+          # Keep AndroidManifest.xml AdMob App ID synced with secret if customized
+          sed -i "s|ca-app-pub-6734599859746684~8228313411|${APP_ID}|g" android/app/src/main/AndroidManifest.xml
+          echo "Configured AdMob build (IS_TESTING=${IS_TESTING})"
+
+      - name: Type-check and build web bundle
+        run: |
+          npm run lint
+          npm run build
+          rm -rf dist/assets/aistudio
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Build Signed Release APK & Play Store AAB (if keystore secrets are set)
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release-keystore.jks
+          cd android
+          ./gradlew assembleRelease bundleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="${{ github.workspace }}/android/app/release-keystore.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASS"
+          rm -f app/release-keystore.jks
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: company-simulator-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+
+      - name: Upload Signed Release APK & AAB artifacts
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: company-simulator-release
+          if-no-files-found: ignore
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab

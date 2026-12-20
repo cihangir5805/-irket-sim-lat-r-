@@ -33,7 +33,6 @@ import {
   TOP_TABS,
 } from './data/gameData';
 import {
-  initializeAdMob,
   isNativeAdMobAvailable,
   showAppOpenAdOnLaunch,
   showRewardedAd,
@@ -136,11 +135,6 @@ export default function App() {
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
-
-  // Lazily initialize AdMob on Android native platforms
-  useEffect(() => {
-    void initializeAdMob();
-  }, []);
 
   const showToast = useCallback((text: string) => {
     setToast(text);

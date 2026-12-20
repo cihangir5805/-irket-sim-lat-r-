@@ -17,6 +17,7 @@ import {
 export interface RewardedAdShowResult {
   rewarded: boolean;
   simulated: boolean;
+  cancelled?: boolean;
   amount?: number;
   type?: string;
   error?: string;
@@ -28,9 +29,14 @@ export interface AppOpenAdResult {
   error?: string;
 }
 
+const APP_OPEN_LOAD_TIMEOUT_MS = 4000;
+const REWARDED_PREPARE_TIMEOUT_MS = 12000;
+const REWARDED_DISMISS_GRACE_MS = 1500;
+
 let initialized = false;
 let initPromise: Promise<boolean> | null = null;
 let appOpenAttemptedThisSession = false;
+let rewardedAdInFlight: Promise<RewardedAdShowResult> | null = null;
 
 export function isNativeAdMobAvailable(): boolean {
   try {
@@ -38,6 +44,10 @@ export function isNativeAdMobAvailable(): boolean {
   } catch {
     return false;
   }
+}
+
+export function isRewardedAdBusy(): boolean {
+  return rewardedAdInFlight !== null;
 }
 
 export function getAdMobConfig() {
@@ -65,6 +75,17 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
         resolve(null);
       });
   });
+}
+
+function extractErrorInfo(err: unknown): { code: string; message: string } {
+  if (!err || typeof err !== 'object') {
+    return { code: '', message: typeof err === 'string' ? err : '' };
+  }
+  const obj = err as { code?: unknown; message?: unknown };
+  return {
+    code: typeof obj.code === 'string' ? obj.code : String(obj.code ?? ''),
+    message: typeof obj.message === 'string' ? obj.message : '',
+  };
 }
 
 export async function initializeAdMob(): Promise<boolean> {
@@ -99,7 +120,7 @@ export async function initializeAdMob(): Promise<boolean> {
 /**
  * Loads and displays a Google AdMob App Open ad on Android launch.
  * Never throws or blocks game startup if an ad fails to load or times out.
- * Runs at most once per app session to avoid interrupting gameplay.
+ * Enforces a short launch window so slow ads never interrupt gameplay later.
  */
 export async function showAppOpenAdOnLaunch(): Promise<AppOpenAdResult> {
   if (appOpenAttemptedThisSession) {
@@ -122,6 +143,7 @@ export async function showAppOpenAdOnLaunch(): Promise<AppOpenAdResult> {
 
   return new Promise<AppOpenAdResult>((resolve) => {
     let settled = false;
+    let opened = false;
     const handles: PluginListenerHandle[] = [];
 
     const cleanup = () => {
@@ -138,16 +160,19 @@ export async function showAppOpenAdOnLaunch(): Promise<AppOpenAdResult> {
       resolve(result);
     };
 
-    // Never block launch longer than 6 seconds if ad network is slow/offline
+    // Never block launch or pop up mid-gameplay if network is slow/offline
     const loadGuardTimer = setTimeout(() => {
-      finish({ shown: false, simulated: false, error: 'App Open ad load timeout' });
-    }, 6000);
+      if (!opened) {
+        finish({ shown: false, simulated: false, error: 'App Open ad load timeout' });
+      }
+    }, APP_OPEN_LOAD_TIMEOUT_MS);
 
     const run = async () => {
       try {
         handles.push(
           await AdMob.addListener(AppOpenAdPluginEvents.Opened, () => {
-            // Once ad opens on screen, cancel the load timeout so player can view/close it naturally
+            opened = true;
+            // Once visible, allow natural viewing/dismissal without timing out mid-ad
             clearTimeout(loadGuardTimer);
           })
         );
@@ -176,8 +201,11 @@ export async function showAppOpenAdOnLaunch(): Promise<AppOpenAdResult> {
         );
 
         await AdMob.loadAppOpen({ adId: ADMOB_APP_OPEN_AD_UNIT_ID });
+        if (settled) return;
+
+        await AdMob.showAppOpen({ adId: ADMOB_APP_OPEN_AD_UNIT_ID });
         if (!settled) {
-          await AdMob.showAppOpen({ adId: ADMOB_APP_OPEN_AD_UNIT_ID });
+          finish({ shown: true, simulated: false });
         }
       } catch (err) {
         finish({
@@ -195,103 +223,185 @@ export async function showAppOpenAdOnLaunch(): Promise<AppOpenAdResult> {
 export async function showRewardedAd(
   onWebPreviewProgress?: (remainingSeconds: number) => void
 ): Promise<RewardedAdShowResult> {
-  if (!isNativeAdMobAvailable()) {
-    for (let sec = 5; sec >= 1; sec--) {
-      onWebPreviewProgress?.(sec);
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-    onWebPreviewProgress?.(0);
-    return {
-      rewarded: true,
-      simulated: true,
-      amount: 1,
-      type: 'web_preview_bonus',
-    };
-  }
-
-  const sdkReady = await initializeAdMob();
-  if (!sdkReady) {
+  if (rewardedAdInFlight) {
     return {
       rewarded: false,
       simulated: false,
-      error: 'Reklam servisi başlatılamadı. Lütfen tekrar dene.',
+      error: 'Zaten bir reklam açılıyor, lütfen bekle.',
     };
   }
 
-  return new Promise<RewardedAdShowResult>((resolve) => {
-    let earnedReward = false;
-    let rewardItem: AdMobRewardItem | undefined;
-    let settled = false;
-    const handles: PluginListenerHandle[] = [];
-
-    const cleanup = () => {
-      handles.forEach((h) => {
-        h.remove().catch(() => {});
-      });
-    };
-
-    const finish = (result: RewardedAdShowResult) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve(result);
-    };
-
-    const setup = async () => {
-      try {
-        handles.push(
-          await AdMob.addListener(RewardAdPluginEvents.Rewarded, (reward) => {
-            earnedReward = true;
-            rewardItem = reward;
-          })
-        );
-        handles.push(
-          await AdMob.addListener(RewardAdPluginEvents.Dismissed, () => {
-            finish({
-              rewarded: earnedReward,
-              simulated: false,
-              amount: rewardItem?.amount,
-              type: rewardItem?.type,
-            });
-          })
-        );
-        handles.push(
-          await AdMob.addListener(RewardAdPluginEvents.FailedToShow, (err) => {
-            finish({
-              rewarded: false,
-              simulated: false,
-              error: err?.message || 'Reklam gösterilemedi. Lütfen tekrar dene.',
-            });
-          })
-        );
-        handles.push(
-          await AdMob.addListener(RewardAdPluginEvents.FailedToLoad, (err) => {
-            finish({
-              rewarded: false,
-              simulated: false,
-              error: err?.message || 'Reklam yüklenemedi. İnternet bağlantını kontrol et.',
-            });
-          })
-        );
-
-        await AdMob.prepareRewardVideoAd({
-          adId: ADMOB_REWARDED_AD_UNIT_ID,
-          isTesting: ADMOB_IS_TESTING,
-        });
-
-        await AdMob.showRewardVideoAd();
-      } catch (err) {
-        finish({
-          rewarded: false,
-          simulated: false,
-          error:
-            err instanceof Error
-              ? err.message
-              : 'Reklam oynatılırken bir hata oluştu.',
-        });
+  const runTask = async (): Promise<RewardedAdShowResult> => {
+    if (!isNativeAdMobAvailable()) {
+      for (let sec = 5; sec >= 1; sec--) {
+        onWebPreviewProgress?.(sec);
+        await new Promise((resolve) => setTimeout(resolve, 1000));
       }
-    };
+      onWebPreviewProgress?.(0);
+      return {
+        rewarded: true,
+        simulated: true,
+        amount: 1,
+        type: 'web_preview_bonus',
+      };
+    }
 
-    void setup();
+    const sdkReady = await initializeAdMob();
+    if (!sdkReady) {
+      return {
+        rewarded: false,
+        simulated: false,
+        error: 'Reklam servisi başlatılamadı. Lütfen tekrar dene.',
+      };
+    }
+
+    return new Promise<RewardedAdShowResult>((resolve) => {
+      let earnedReward = false;
+      let rewardItem: AdMobRewardItem | undefined;
+      let settled = false;
+      const handles: PluginListenerHandle[] = [];
+      let prepareGuardTimer: ReturnType<typeof setTimeout> | null = null;
+      let dismissGraceTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const cleanup = () => {
+        if (prepareGuardTimer) clearTimeout(prepareGuardTimer);
+        if (dismissGraceTimer) clearTimeout(dismissGraceTimer);
+        handles.forEach((h) => {
+          h.remove().catch(() => {});
+        });
+      };
+
+      const finish = (result: RewardedAdShowResult) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(result);
+      };
+
+      const setup = async () => {
+        try {
+          handles.push(
+            await AdMob.addListener(RewardAdPluginEvents.Rewarded, (reward) => {
+              earnedReward = true;
+              rewardItem = reward;
+            })
+          );
+          handles.push(
+            await AdMob.addListener(RewardAdPluginEvents.Dismissed, () => {
+              finish({
+                rewarded: earnedReward,
+                simulated: false,
+                cancelled: !earnedReward,
+                amount: earnedReward ? rewardItem?.amount : undefined,
+                type: earnedReward ? rewardItem?.type : undefined,
+                error: earnedReward
+                  ? undefined
+                  : 'Reklam tamamlanmadığı için ödül verilmedi.',
+              });
+            })
+          );
+          handles.push(
+            await AdMob.addListener(RewardAdPluginEvents.FailedToShow, (err) => {
+              finish({
+                rewarded: false,
+                simulated: false,
+                error: err?.message || 'Reklam gösterilemedi. Lütfen tekrar dene.',
+              });
+            })
+          );
+          handles.push(
+            await AdMob.addListener(RewardAdPluginEvents.FailedToLoad, (err) => {
+              finish({
+                rewarded: false,
+                simulated: false,
+                error: err?.message || 'Reklam yüklenemedi. İnternet bağlantını kontrol et.',
+              });
+            })
+          );
+
+          prepareGuardTimer = setTimeout(() => {
+            finish({
+              rewarded: false,
+              simulated: false,
+              error: 'Reklam zaman aşımına uğradı. Lütfen tekrar dene.',
+            });
+          }, REWARDED_PREPARE_TIMEOUT_MS);
+
+          await AdMob.prepareRewardVideoAd({
+            adId: ADMOB_REWARDED_AD_UNIT_ID,
+            isTesting: ADMOB_IS_TESTING,
+          });
+
+          if (prepareGuardTimer) {
+            clearTimeout(prepareGuardTimer);
+            prepareGuardTimer = null;
+          }
+
+          if (settled) return;
+
+          // Native plugin resolves showRewardVideoAd() ONLY in onUserEarnedReward,
+          // and rejects with code REWARDED_AD_CANCELLED if dismissed early.
+          const resolvedReward = await AdMob.showRewardVideoAd();
+          if (
+            resolvedReward &&
+            (typeof resolvedReward.amount === 'number' ||
+              typeof resolvedReward.type === 'string')
+          ) {
+            earnedReward = true;
+            rewardItem = resolvedReward;
+          }
+
+          if (settled) return;
+
+          if (earnedReward) {
+            // Wait briefly for the user to close the ad overlay cleanly
+            dismissGraceTimer = setTimeout(() => {
+              finish({
+                rewarded: true,
+                simulated: false,
+                amount: rewardItem?.amount,
+                type: rewardItem?.type,
+              });
+            }, REWARDED_DISMISS_GRACE_MS);
+          } else {
+            finish({
+              rewarded: false,
+              simulated: false,
+              cancelled: true,
+              error: 'Reklam tamamlanmadığı için ödül verilmedi.',
+            });
+          }
+        } catch (err) {
+          const { code, message } = extractErrorInfo(err);
+          const isCancelled =
+            code === 'REWARDED_AD_CANCELLED' ||
+            message.toLowerCase().includes('dismissed before earning');
+
+          if (isCancelled && !earnedReward) {
+            finish({
+              rewarded: false,
+              simulated: false,
+              cancelled: true,
+              error: 'Reklam tamamlanmadığı için ödül verilmedi.',
+            });
+            return;
+          }
+
+          finish({
+            rewarded: false,
+            simulated: false,
+            error: message || 'Reklam oynatılırken bir hata oluştu.',
+          });
+        }
+      };
+
+      void setup();
+    });
+  };
+
+  rewardedAdInFlight = runTask().finally(() => {
+    rewardedAdInFlight = null;
   });
+
+  return rewardedAdInFlight;
 }

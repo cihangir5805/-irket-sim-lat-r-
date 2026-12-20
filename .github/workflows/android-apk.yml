@@ -25,7 +25,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "24"
-          cache: npm
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -37,7 +36,7 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install dependencies
-        run: npm ci || npm install
+        run: npm install --no-audit --no-fund
 
       - name: Configure AdMob environment from GitHub Secrets
         env:
@@ -50,6 +49,11 @@ jobs:
           APP_ID="${SECRET_APP_ID:-ca-app-pub-6734599859746684~8228313411}"
           REWARDED_ID="${SECRET_REWARDED_ID:-ca-app-pub-6734599859746684/7150201314}"
           APP_OPEN_ID="${SECRET_APP_OPEN_ID:-}"
+
+          if [[ ! "$APP_ID" =~ ^ca-app-pub-[0-9]+~[0-9]+$ ]]; then
+            echo "ERROR: Invalid ADMOB_APP_ID format ($APP_ID). Expected ca-app-pub-XXXX~YYYY"
+            exit 1
+          fi
 
           if [ -n "$INPUT_IS_TESTING" ]; then
             IS_TESTING="$INPUT_IS_TESTING"
@@ -68,8 +72,22 @@ jobs:
           VITE_ADMOB_IS_TESTING="$IS_TESTING"
           EOF
 
-          # Keep AndroidManifest.xml AdMob App ID synced with secret if customized
-          sed -i "s|ca-app-pub-6734599859746684~8228313411|${APP_ID}|g" android/app/src/main/AndroidManifest.xml
+          # Keep AndroidManifest.xml AdMob App ID synced safely with secret if customized
+          TARGET_APP_ID="$APP_ID" node -e '
+            const fs = require("fs");
+            const appId = process.env.TARGET_APP_ID;
+            const p = "android/app/src/main/AndroidManifest.xml";
+            const xml = fs.readFileSync(p, "utf8");
+            const updated = xml.replace(
+              /(android:name="com\.google\.android\.gms\.ads\.APPLICATION_ID"\s+android:value=")([^"]+)(")/,
+              `$1${appId}$3`
+            );
+            if (!updated.includes(appId)) {
+              throw new Error("Failed to locate com.google.android.gms.ads.APPLICATION_ID in AndroidManifest.xml");
+            }
+            fs.writeFileSync(p, updated, "utf8");
+          '
+
           echo "Configured AdMob build (IS_TESTING=${IS_TESTING})"
 
       - name: Type-check and build web bundle

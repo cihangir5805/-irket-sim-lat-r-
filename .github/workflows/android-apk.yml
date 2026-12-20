@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       admob_is_testing:
-        description: "Use Google official test ads (true for test APK, false for live AdMob IDs)"
+        description: "Build with Google test ads"
         required: false
         default: "true"
 
@@ -16,17 +16,15 @@ jobs:
   build-android-apk:
     name: Build Company Simulator APK
     runs-on: ubuntu-latest
-    env:
-      HAS_RELEASE_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && 'true' || 'false' }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 24
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "22"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -40,7 +38,7 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Configure AdMob environment from GitHub Secrets
+      - name: Configure AdMob test build
         env:
           SECRET_APP_ID: ${{ secrets.ADMOB_APP_ID }}
           SECRET_APP_OPEN_ID: ${{ secrets.ADMOB_APP_OPEN_AD_UNIT_ID }}
@@ -51,18 +49,11 @@ jobs:
           APP_ID="${SECRET_APP_ID:-ca-app-pub-6734599859746684~8228313411}"
           REWARDED_ID="${SECRET_REWARDED_ID:-ca-app-pub-6734599859746684/7150201314}"
           APP_OPEN_ID="${SECRET_APP_OPEN_ID:-}"
+          IS_TESTING="${INPUT_IS_TESTING:-${SECRET_IS_TESTING:-true}}"
 
           if [[ ! "$APP_ID" =~ ^ca-app-pub-[0-9]+~[0-9]+$ ]]; then
-            echo "ERROR: Invalid ADMOB_APP_ID format. Expected ca-app-pub-XXXX~YYYY"
+            echo "Invalid AdMob App ID format"
             exit 1
-          fi
-
-          if [ -n "$INPUT_IS_TESTING" ]; then
-            IS_TESTING="$INPUT_IS_TESTING"
-          elif [ -n "$SECRET_IS_TESTING" ]; then
-            IS_TESTING="$SECRET_IS_TESTING"
-          else
-            IS_TESTING="true"
           fi
 
           cat > .env <<EOF
@@ -72,22 +63,25 @@ jobs:
           VITE_ADMOB_IS_TESTING="$IS_TESTING"
           EOF
 
-          TARGET_APP_ID="$APP_ID" node -e '
-            const fs = require("fs");
-            const appId = process.env.TARGET_APP_ID;
-            const p = "android/app/src/main/AndroidManifest.xml";
-            const xml = fs.readFileSync(p, "utf8");
-            const updated = xml.replace(
-              /(android:name="com\\.google\\.android\\.gms\\.ads\\.APPLICATION_ID"\\s+android:value=")[^"]+(")/,
-              `$1${appId}$2`
-            );
-            if (updated === xml) {
-              throw new Error("Could not update AdMob APPLICATION_ID in AndroidManifest.xml");
-            }
-            fs.writeFileSync(p, updated, "utf8");
-          '
+          APP_ID="$APP_ID" node <<'NODE'
+          const fs = require("fs");
+          const file = "android/app/src/main/AndroidManifest.xml";
+          const appId = process.env.APP_ID;
+          let xml = fs.readFileSync(file, "utf8");
+          const marker = 'android:name="com.google.android.gms.ads.APPLICATION_ID"';
+          const markerIndex = xml.indexOf(marker);
+          if (markerIndex < 0) throw new Error("AdMob APPLICATION_ID metadata not found");
+          const valueMarker = 'android:value="';
+          const valueStart = xml.indexOf(valueMarker, markerIndex);
+          if (valueStart < 0) throw new Error("AdMob APPLICATION_ID value not found");
+          const contentStart = valueStart + valueMarker.length;
+          const contentEnd = xml.indexOf('"', contentStart);
+          if (contentEnd < 0) throw new Error("Malformed AdMob APPLICATION_ID value");
+          xml = xml.slice(0, contentStart) + appId + xml.slice(contentEnd);
+          fs.writeFileSync(file, xml);
+          NODE
 
-          echo "Configured AdMob build (IS_TESTING=$IS_TESTING)"
+          echo "Configured AdMob build (testing=$IS_TESTING)"
 
       - name: Type-check and build web bundle
         run: |
@@ -104,36 +98,9 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Build Signed Release APK & Play Store AAB
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release-keystore.jks
-          cd android
-          ./gradlew assembleRelease bundleRelease --no-daemon \\
-            -Pandroid.injected.signing.store.file="${{ github.workspace }}/android/app/release-keystore.jks" \\
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \\
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \\
-            -Pandroid.injected.signing.key.password="$KEY_PASS"
-          rm -f app/release-keystore.jks
-
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: company-simulator-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-      - name: Upload Signed Release APK & AAB artifacts
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: company-simulator-release
-          if-no-files-found: ignore
-          path: |
-            android/app/build/outputs/apk/release/*.apk
-            android/app/build/outputs/bundle/release/*.aab

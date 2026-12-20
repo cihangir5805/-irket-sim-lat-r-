@@ -8,14 +8,16 @@ on:
   workflow_dispatch:
     inputs:
       admob_is_testing:
-        description: "Use Google official test ads ('true' for test APK, 'false' for live AdMob IDs)"
+        description: "Use Google official test ads (true for test APK, false for live AdMob IDs)"
         required: false
-        default: ""
+        default: "true"
 
 jobs:
   build-android-apk:
     name: Build Company Simulator APK
     runs-on: ubuntu-latest
+    env:
+      HAS_RELEASE_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && 'true' || 'false' }}
 
     steps:
       - name: Checkout repository
@@ -51,7 +53,7 @@ jobs:
           APP_OPEN_ID="${SECRET_APP_OPEN_ID:-}"
 
           if [[ ! "$APP_ID" =~ ^ca-app-pub-[0-9]+~[0-9]+$ ]]; then
-            echo "ERROR: Invalid ADMOB_APP_ID format ($APP_ID). Expected ca-app-pub-XXXX~YYYY"
+            echo "ERROR: Invalid ADMOB_APP_ID format. Expected ca-app-pub-XXXX~YYYY"
             exit 1
           fi
 
@@ -59,8 +61,6 @@ jobs:
             IS_TESTING="$INPUT_IS_TESTING"
           elif [ -n "$SECRET_IS_TESTING" ]; then
             IS_TESTING="$SECRET_IS_TESTING"
-          elif [ -n "$APP_OPEN_ID" ]; then
-            IS_TESTING="false"
           else
             IS_TESTING="true"
           fi
@@ -72,23 +72,22 @@ jobs:
           VITE_ADMOB_IS_TESTING="$IS_TESTING"
           EOF
 
-          # Keep AndroidManifest.xml AdMob App ID synced safely with secret if customized
           TARGET_APP_ID="$APP_ID" node -e '
             const fs = require("fs");
             const appId = process.env.TARGET_APP_ID;
             const p = "android/app/src/main/AndroidManifest.xml";
             const xml = fs.readFileSync(p, "utf8");
             const updated = xml.replace(
-              /(android:name="com\.google\.android\.gms\.ads\.APPLICATION_ID"\s+android:value=")([^"]+)(")/,
-              `$1${appId}$3`
+              /(android:name="com\\.google\\.android\\.gms\\.ads\\.APPLICATION_ID"\\s+android:value=")[^"]+(")/,
+              `$1${appId}$2`
             );
-            if (!updated.includes(appId)) {
-              throw new Error("Failed to locate com.google.android.gms.ads.APPLICATION_ID in AndroidManifest.xml");
+            if (updated === xml) {
+              throw new Error("Could not update AdMob APPLICATION_ID in AndroidManifest.xml");
             }
             fs.writeFileSync(p, updated, "utf8");
           '
 
-          echo "Configured AdMob build (IS_TESTING=${IS_TESTING})"
+          echo "Configured AdMob build (IS_TESTING=$IS_TESTING)"
 
       - name: Type-check and build web bundle
         run: |
@@ -105,8 +104,8 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Build Signed Release APK & Play Store AAB (if keystore secrets are set)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' }}
+      - name: Build Signed Release APK & Play Store AAB
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -115,10 +114,10 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > android/app/release-keystore.jks
           cd android
-          ./gradlew assembleRelease bundleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="${{ github.workspace }}/android/app/release-keystore.jks" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+          ./gradlew assembleRelease bundleRelease --no-daemon \\
+            -Pandroid.injected.signing.store.file="${{ github.workspace }}/android/app/release-keystore.jks" \\
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \\
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \\
             -Pandroid.injected.signing.key.password="$KEY_PASS"
           rm -f app/release-keystore.jks
 
@@ -127,9 +126,10 @@ jobs:
         with:
           name: company-simulator-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
 
       - name: Upload Signed Release APK & AAB artifacts
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: company-simulator-release

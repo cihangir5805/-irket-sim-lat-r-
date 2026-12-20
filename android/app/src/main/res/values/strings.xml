@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Company Simulator</string>
-    <string name="title_activity_main">Company Simulator</string>
+    <string name="app_name">Şirket Simülatörü</string>
+    <string name="title_activity_main">Şirket Simülatörü</string>
     <string name="package_name">com.companysimulator.game</string>
     <string name="custom_url_scheme">com.companysimulator.game</string>
 </resources>

@@ -8,3 +8,10 @@ coverage/
 !.env.example
 !.env.development
 !.env.production
+
+# Android release signing material must never be committed
+*.jks
+*.keystore
+*.p12
+*.pkcs12
+keystore.properties

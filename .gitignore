@@ -9,7 +9,7 @@ coverage/
 !.env.development
 !.env.production
 
-# Android release signing material must never be committed
+# Android release signing files (never commit private keystores or passwords)
 *.jks
 *.keystore
 *.p12

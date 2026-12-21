@@ -7,12 +7,6 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
-// Release signing is supplied only by the CI environment. Never store credentials here.
-def releaseKeystorePath = System.getenv("RELEASE_KEYSTORE_PATH")
-def releaseKeystorePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
-def releaseKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
-def releaseKeyPassword = System.getenv("RELEASE_KEY_PASSWORD")
-
 android {
     namespace = "com.companysimulator.game"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -24,20 +18,32 @@ android {
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    def releaseKeystorePath = (System.getenv("RELEASE_KEYSTORE_PATH") ?: project.findProperty("RELEASE_KEYSTORE_PATH"))?.toString()?.trim()
+    def releaseKeystorePassword = (System.getenv("RELEASE_KEYSTORE_PASSWORD") ?: project.findProperty("RELEASE_KEYSTORE_PASSWORD"))?.toString()
+    def releaseKeyAlias = (System.getenv("RELEASE_KEY_ALIAS") ?: project.findProperty("RELEASE_KEY_ALIAS"))?.toString()?.trim()
+    def releaseKeyPassword = (System.getenv("RELEASE_KEY_PASSWORD") ?: project.findProperty("RELEASE_KEY_PASSWORD"))?.toString() ?: releaseKeystorePassword
+    boolean hasReleaseSigning = (releaseKeystorePath && releaseKeystorePassword && releaseKeyAlias && file(releaseKeystorePath).exists()) as boolean
+    boolean requireReleaseSigning = (System.getenv("RELEASE_REQUIRE_SIGNING") ?: project.findProperty("RELEASE_REQUIRE_SIGNING"))?.toString()?.equalsIgnoreCase("true") ?: false
+
+    if (requireReleaseSigning && !hasReleaseSigning) {
+        throw new GradleException("Release signing is required (RELEASE_REQUIRE_SIGNING=true), but RELEASE_KEYSTORE_PATH, RELEASE_KEYSTORE_PASSWORD, or RELEASE_KEY_ALIAS is missing or invalid.")
+    }
 
     signingConfigs {
-        if (releaseKeystorePath && releaseKeystorePassword && releaseKeyAlias && releaseKeyPassword) {
-            release {
-                storeFile file(releaseKeystorePath)
-                storePassword releaseKeystorePassword
-                keyAlias releaseKeyAlias
-                keyPassword releaseKeyPassword
-                enableV1Signing true
-                enableV2Signing true
-                enableV3Signing true
+        release {
+            if (hasReleaseSigning) {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -45,10 +51,10 @@ android {
     buildTypes {
         release {
             minifyEnabled true
-            if (releaseKeystorePath && releaseKeystorePassword && releaseKeyAlias && releaseKeyPassword) {
-                signingConfig signingConfigs.release
-            }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.release
+            }
         }
     }
 }

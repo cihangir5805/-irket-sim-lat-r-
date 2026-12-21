@@ -51,8 +51,8 @@ VITE_ADMOB_REWARDED_AD_UNIT_ID="ca-app-pub-6734599859746684/7150201314"
    - `ADMOB_APP_OPEN_AD_UNIT_ID` = `ca-app-pub-6734599859746684/8209800418`
    - `ADMOB_REWARDED_AD_UNIT_ID` = `ca-app-pub-6734599859746684/7150201314`
    - `ADMOB_IS_TESTING` = `"true"` for Google test ads, or `"false"` for live production ads
-   - Optional (for signed Play Store Release `.apk` & `.aab`): `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
-2. Push to `main` (or trigger **Build Android APK** in the **Actions** tab) and download the built `.apk` from **Artifacts**.
+   - Required for Signed Release `.apk`: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, optional `ANDROID_KEY_PASSWORD`
+2. Push to `main` (or trigger **Build Signed Release APK** in the **Actions** tab) and download **`company-simulator-release-apk`** (`app-release.apk`) from **Artifacts**.
 
 ### Option B: Local Build Prerequisites
 - **Node.js 24+** (required by `@capacitor/cli` v9)
@@ -65,25 +65,19 @@ npm run build
 npx cap sync android
 ```
 
-### 2. Build Debug APK (for Testing Google Test Ads on Device)
+### 2. Build Signed Release APK
+`android/app/build.gradle` configures `signingConfigs.release` (with APK Signature Schemes V1, V2, and V3 enabled) from environment variables or Gradle properties without storing any keys or passwords in the repository:
+- `RELEASE_KEYSTORE_PATH`
+- `RELEASE_KEYSTORE_PASSWORD`
+- `RELEASE_KEY_ALIAS`
+- `RELEASE_KEY_PASSWORD` (defaults to `RELEASE_KEYSTORE_PASSWORD` if omitted)
+- `RELEASE_REQUIRE_SIGNING` (set to `true` in CI to fail if signing variables are missing)
+
+When those variables are configured (either locally or via the GitHub Actions secrets above):
 ```bash
 cd android
-./gradlew assembleDebug
+./gradlew assembleRelease # Generates signed app-release.apk for direct installation
 ```
-Output APK: `android/app/build/outputs/apk/debug/app-debug.apk`
-
-### 3. Build Signed Release APK / AAB (for Google Play)
-1. Generate a signing keystore (one time):
-   ```bash
-   keytool -genkey -v -keystore company-simulator-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias company-sim
-   ```
-2. Open `android/` in **Android Studio** (`npx cap open android`), select **Build → Generate Signed App Bundle / APK**, choose your `.jks` keystore, and select the `release` build variant (Google Play requires `.aab` App Bundle for store submissions, or `.apk` for direct sideloading).
-   - Command-line unsigned/configured release commands:
-     ```bash
-     cd android
-     ./gradlew bundleRelease   # Generates Play Store .aab
-     ./gradlew assembleRelease # Generates .apk
-     ```
 
 ## Google Play & AdMob Policy Checklist
 - Keep `VITE_ADMOB_IS_TESTING="true"` during development and testing.

@@ -6,6 +6,10 @@ import {
   LOAN_TIERS,
   SHELF_TEMPLATES,
 } from '../data/gameData';
+import {
+  isPrivacyOptionsRequired,
+  openPrivacyOptionsForm,
+} from '../services/admob';
 import type {
   Clan,
   ClanMessage,
@@ -1112,6 +1116,16 @@ export default function BottomSheet({
                   🚪 Çıkış Yap
                 </button>
               </div>
+
+              {isPrivacyOptionsRequired() && (
+                <button
+                  type="button"
+                  onClick={() => void openPrivacyOptionsForm()}
+                  className="h-10 w-full rounded-xl border border-sky-400/35 bg-sky-500/15 text-xs font-bold text-sky-200 hover:bg-sky-500/25"
+                >
+                  🛡️ Reklam Gizlilik Seçenekleri
+                </button>
+              )}
 
               <button
                 type="button"

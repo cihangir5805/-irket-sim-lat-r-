@@ -1,6 +1,7 @@
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import {
   AdMob,
+  AdmobConsentStatus,
   AppOpenAdPluginEvents,
   BannerAdPluginEvents,
   BannerAdPosition,
@@ -41,6 +42,9 @@ const REWARDED_DISMISS_GRACE_MS = 1500;
 
 let initialized = false;
 let initPromise: Promise<boolean> | null = null;
+let consentChecked = false;
+let canRequestAds = true;
+let privacyOptionsRequired = false;
 let appOpenAttemptedThisSession = false;
 let fullscreenAdActive = false;
 let rewardedAdInFlight: Promise<RewardedAdShowResult> | null = null;
@@ -69,6 +73,27 @@ export function getBannerHeightPx(): number {
 
 export function isBannerAdVisible(): boolean {
   return bannerShown;
+}
+
+export function isPrivacyOptionsRequired(): boolean {
+  return isNativeAdMobAvailable() && privacyOptionsRequired;
+}
+
+export async function openPrivacyOptionsForm(): Promise<boolean> {
+  if (!isNativeAdMobAvailable()) return false;
+  try {
+    await AdMob.showPrivacyOptionsForm();
+    const updated = await withTimeout(AdMob.requestConsentInfo(), 4000);
+    if (updated) {
+      privacyOptionsRequired =
+        String(updated.privacyOptionsRequirementStatus) === 'REQUIRED';
+      canRequestAds = updated.canRequestAds !== false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('Unable to open AdMob privacy options form:', err);
+    return false;
+  }
 }
 
 function applyBannerTopInset(heightPx: number): void {
@@ -125,6 +150,32 @@ function extractErrorInfo(err: unknown): { code: string; message: string } {
   };
 }
 
+async function syncPrivacyConsentOnce(): Promise<void> {
+  if (consentChecked || !isNativeAdMobAvailable()) return;
+  consentChecked = true;
+  try {
+    const info = await withTimeout(AdMob.requestConsentInfo(), 4000);
+    if (!info) return;
+
+    privacyOptionsRequired =
+      String(info.privacyOptionsRequirementStatus) === 'REQUIRED';
+
+    if (
+      info.isConsentFormAvailable &&
+      info.status === AdmobConsentStatus.REQUIRED
+    ) {
+      const updated = await AdMob.showConsentForm();
+      privacyOptionsRequired =
+        String(updated.privacyOptionsRequirementStatus) === 'REQUIRED';
+      canRequestAds = updated.canRequestAds !== false;
+    } else {
+      canRequestAds = info.canRequestAds !== false;
+    }
+  } catch (err) {
+    console.warn('AdMob UMP consent check skipped:', err);
+  }
+}
+
 export async function initializeAdMob(): Promise<boolean> {
   if (!isNativeAdMobAvailable()) return false;
   if (initialized) return true;
@@ -139,6 +190,7 @@ export async function initializeAdMob(): Promise<boolean> {
         5000
       );
       if (ok) {
+        await syncPrivacyConsentOnce();
         initialized = true;
         return true;
       }
@@ -210,7 +262,7 @@ export async function showTopBanner(): Promise<boolean> {
   bannerShowPromise = (async () => {
     try {
       const sdkReady = await initializeAdMob();
-      if (!sdkReady) {
+      if (!sdkReady || !canRequestAds) {
         applyBannerTopInset(0);
         return false;
       }
@@ -262,49 +314,6 @@ export async function removeTopBanner(): Promise<void> {
 }
 
 /**
- * Shows a persistent adaptive banner at the top of the native app.
- * In test mode this uses Google's official Android banner test unit.
- */
-export async function showBannerAdOnLaunch(
-  onHeightChange?: (height: number) => void
-): Promise<() => void> {
-  if (!isNativeAdMobAvailable() || !ADMOB_BANNER_AD_UNIT_ID) {
-    return () => {};
-  }
-
-  const sdkReady = await initializeAdMob();
-  if (!sdkReady) return () => {};
-
-  const handles = await Promise.all([
-    AdMob.addListener(BannerAdPluginEvents.SizeChanged, (size) => {
-      onHeightChange?.(size.height);
-    }),
-    AdMob.addListener(BannerAdPluginEvents.FailedToLoad, (err) => {
-      console.warn('AdMob banner failed to load:', err?.message || err);
-    }),
-  ]);
-
-  try {
-    await AdMob.showBanner({
-      adId: ADMOB_BANNER_AD_UNIT_ID,
-      adSize: BannerAdSize.ADAPTIVE_BANNER,
-      position: BannerAdPosition.TOP_CENTER,
-      margin: 0,
-      isTesting: ADMOB_IS_TESTING,
-    });
-  } catch (err) {
-    handles.forEach((handle) => handle.remove().catch(() => {}));
-    console.warn('AdMob banner could not be shown:', err);
-    return () => {};
-  }
-
-  return () => {
-    handles.forEach((handle) => handle.remove().catch(() => {}));
-    void AdMob.removeBanner().catch(() => {});
-  };
-}
-
-/**
  * Loads and displays a Google AdMob App Open ad on Android launch.
  * Never throws or blocks game startup if an ad fails to load or times out.
  * Never shows over another fullscreen ad.
@@ -338,11 +347,13 @@ export async function showAppOpenAdOnLaunch(): Promise<AppOpenAdResult> {
   }
 
   const sdkReady = await initializeAdMob();
-  if (!sdkReady) {
+  if (!sdkReady || !canRequestAds) {
     return {
       shown: false,
       simulated: false,
-      error: 'AdMob SDK initialization timed out or failed',
+      error: !sdkReady
+        ? 'AdMob SDK initialization timed out or failed'
+        : 'Ads paused awaiting privacy consent',
     };
   }
 
@@ -465,11 +476,13 @@ export async function showRewardedAd(
     }
 
     const sdkReady = await initializeAdMob();
-    if (!sdkReady) {
+    if (!sdkReady || !canRequestAds) {
       return {
         rewarded: false,
         simulated: false,
-        error: 'Reklam servisi başlatılamadı. Lütfen tekrar dene.',
+        error: !sdkReady
+          ? 'Reklam servisi başlatılamadı. Lütfen tekrar dene.'
+          : 'Reklam gizlilik onayı olmadan reklam gösterilemiyor.',
       };
     }
 

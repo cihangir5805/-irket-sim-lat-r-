@@ -132,6 +132,17 @@ export async function showAppOpenAdOnLaunch(): Promise<AppOpenAdResult> {
     return { shown: false, simulated: true };
   }
 
+  if (!ADMOB_APP_OPEN_AD_UNIT_ID) {
+    console.warn(
+      'App Open Ad Unit ID (VITE_ADMOB_APP_OPEN_AD_UNIT_ID) is not configured for production; launching without App Open ad.'
+    );
+    return {
+      shown: false,
+      simulated: false,
+      error: 'App Open Ad Unit ID is not configured',
+    };
+  }
+
   const sdkReady = await initializeAdMob();
   if (!sdkReady) {
     return {

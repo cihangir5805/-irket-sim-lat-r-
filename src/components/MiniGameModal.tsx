@@ -320,7 +320,7 @@ export default function MiniGameModal({
       role="dialog"
       aria-modal="true"
       aria-label="Hızlı Kasa Mini Oyunu"
-      className="fixed inset-0 z-[150] flex items-center justify-center bg-[#070d19]/95 p-3"
+      className="safe-pt safe-pb safe-px fixed inset-0 z-[150] flex items-center justify-center bg-[#070d19]/95 p-3"
     >
       {phase === 'playing' ? (
         <div className="w-full max-w-[440px] rounded-2xl border border-white/15 bg-[#121a2d] p-4 shadow-2xl">

@@ -33,7 +33,7 @@ export default function EntryAdModal({
       aria-modal="true"
       aria-label="Giriş Reklamı"
       data-testid="entry-ad-modal"
-      className="fixed inset-0 z-[170] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+      className="safe-pt safe-pb safe-px fixed inset-0 z-[170] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
     >
       <div className="w-full max-w-sm rounded-2xl border border-amber-400/35 bg-[#151e31] p-5 text-center shadow-2xl">
         <div className="flex items-center justify-between text-[11px] text-slate-400">
@@ -69,7 +69,8 @@ export default function EntryAdModal({
         </div>
 
         <div className="mono mt-2 text-[10px] text-slate-500">
-          App Open ID: {ADMOB_APP_OPEN_AD_UNIT_ID}
+          App Open ID:{' '}
+          {ADMOB_APP_OPEN_AD_UNIT_ID || 'Yapılandırılmadı (VITE_ADMOB_APP_OPEN_AD_UNIT_ID)'}
         </div>
 
         <button

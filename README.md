@@ -19,6 +19,8 @@ Modular React + TypeScript + Vite + Tailwind CSS v4 business simulation game wit
 ### Configured IDs
 - **Android App ID** (in `android/app/src/main/AndroidManifest.xml`, `capacitor.config.ts`, `src/data/gameData.ts`):
   `ca-app-pub-6734599859746684~8228313411`
+- **Production App Open Ad Unit ID**:
+  `ca-app-pub-6734599859746684/8209800418`
 - **Production Rewarded Ad Unit ID**:
   `ca-app-pub-6734599859746684/7150201314`
 
@@ -32,7 +34,7 @@ Before building the final Google Play APK/AAB, create `.env.production` (do not 
 ```bash
 VITE_ADMOB_IS_TESTING="false"
 VITE_ADMOB_APP_ID="ca-app-pub-6734599859746684~8228313411"
-VITE_ADMOB_APP_OPEN_AD_UNIT_ID="ca-app-pub-6734599859746684/YOUR_APP_OPEN_UNIT_ID"
+VITE_ADMOB_APP_OPEN_AD_UNIT_ID="ca-app-pub-6734599859746684/8209800418"
 VITE_ADMOB_REWARDED_AD_UNIT_ID="ca-app-pub-6734599859746684/7150201314"
 ```
 
@@ -41,8 +43,8 @@ VITE_ADMOB_REWARDED_AD_UNIT_ID="ca-app-pub-6734599859746684/7150201314"
 ### Option A: Automatic APK Build on GitHub Actions (`.github/workflows/android-apk.yml`)
 1. In your GitHub repository, open **Settings → Secrets and variables → Actions** and add:
    - `ADMOB_APP_ID` = `ca-app-pub-6734599859746684~8228313411`
+   - `ADMOB_APP_OPEN_AD_UNIT_ID` = `ca-app-pub-6734599859746684/8209800418`
    - `ADMOB_REWARDED_AD_UNIT_ID` = `ca-app-pub-6734599859746684/7150201314`
-   - `ADMOB_APP_OPEN_AD_UNIT_ID` = your AdMob **App Open** ("Uygulama Açılış") ad unit ID
    - `ADMOB_IS_TESTING` = `"true"` for Google test ads, or `"false"` for live production ads
    - Optional (for signed Play Store Release `.apk` & `.aab`): `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
 2. Push to `main` (or trigger **Build Android APK** in the **Actions** tab) and download the built `.apk` from **Artifacts**.

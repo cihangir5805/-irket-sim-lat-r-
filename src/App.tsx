@@ -1154,7 +1154,7 @@ export default function App() {
         onSave={handleSaveNow}
       />
 
-      <main className="mx-auto max-w-[1440px] px-3 py-3 sm:px-4">
+      <main className="safe-px mx-auto max-w-[1440px] px-3 py-3 sm:px-4">
         <div className="no-scrollbar mb-3 flex gap-2 overflow-x-auto pb-1">
           {TOP_TABS.map((tab) => (
             <button
@@ -1261,7 +1261,8 @@ export default function App() {
 
       <nav
         aria-label="Alt sosyal ve finans menüsü"
-        className="fixed inset-x-0 bottom-0 z-[80] border-t border-white/10 bg-[#0d1526]/95 backdrop-blur-md"
+        data-testid="bottom-nav"
+        className="safe-pb safe-px fixed inset-x-0 bottom-0 z-[80] border-t border-white/10 bg-[#0d1526]/95 backdrop-blur-md"
       >
         <div className="mx-auto grid h-[68px] max-w-3xl grid-cols-6 gap-1 px-2 py-1.5">
           {BOTTOM_NAV_ITEMS.map((item) => {
@@ -1448,7 +1449,7 @@ export default function App() {
       )}
 
       {toast && (
-        <div className="fixed top-16 right-4 z-[160] rounded-xl border border-emerald-400/50 bg-[#151e31] px-4 py-2 text-xs font-bold text-emerald-300 shadow-lg">
+        <div className="safe-top-offset fixed right-4 z-[160] rounded-xl border border-emerald-400/50 bg-[#151e31] px-4 py-2 text-xs font-bold text-emerald-300 shadow-lg">
           {toast}
         </div>
       )}

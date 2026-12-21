@@ -274,7 +274,7 @@ export default function BottomSheet({
 
   return (
     <div
-      className="fixed inset-0 z-[95] flex items-end justify-center bg-black/70 backdrop-blur-xs sm:items-center sm:p-4"
+      className="safe-pt safe-px fixed inset-0 z-[95] flex items-end justify-center bg-black/70 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={() => {
         if (!isDiffModal) onClose();
       }}
@@ -283,7 +283,7 @@ export default function BottomSheet({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[85dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-white/15 bg-[#151e31] shadow-2xl sm:rounded-2xl"
+        className="safe-pb safe-sheet-max flex max-h-[85dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-white/15 bg-[#151e31] shadow-2xl sm:rounded-2xl"
       >
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
           <h3 className="font-display text-base font-bold text-white">

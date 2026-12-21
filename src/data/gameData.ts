@@ -32,16 +32,18 @@ export const ADMOB_IS_TESTING =
   import.meta.env.VITE_ADMOB_IS_TESTING !== 'false';
 
 export const ADMOB_PROD_APP_OPEN_AD_UNIT_ID =
-  import.meta.env.VITE_ADMOB_APP_OPEN_AD_UNIT_ID || '';
+  import.meta.env.VITE_ADMOB_APP_OPEN_AD_UNIT_ID ||
+  'ca-app-pub-6734599859746684/8209800418';
 export const ADMOB_PROD_REWARDED_AD_UNIT_ID =
   import.meta.env.VITE_ADMOB_REWARDED_AD_UNIT_ID ||
   'ca-app-pub-6734599859746684/7150201314';
 
-// Active unit IDs used at runtime (test IDs during development, prod IDs in release)
-export const ADMOB_APP_OPEN_AD_UNIT_ID =
-  ADMOB_IS_TESTING || !ADMOB_PROD_APP_OPEN_AD_UNIT_ID
-    ? ADMOB_TEST_APP_OPEN_AD_UNIT_ID
-    : ADMOB_PROD_APP_OPEN_AD_UNIT_ID;
+// Active unit IDs used at runtime:
+// - Test mode (default): Google official Android test IDs
+// - Production mode (VITE_ADMOB_IS_TESTING="false"): real unit IDs only (never substitute test IDs)
+export const ADMOB_APP_OPEN_AD_UNIT_ID = ADMOB_IS_TESTING
+  ? ADMOB_TEST_APP_OPEN_AD_UNIT_ID
+  : ADMOB_PROD_APP_OPEN_AD_UNIT_ID;
 
 export const ADMOB_REWARDED_AD_UNIT_ID = ADMOB_IS_TESTING
   ? ADMOB_TEST_REWARDED_AD_UNIT_ID

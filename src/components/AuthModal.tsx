@@ -39,7 +39,7 @@ export default function AuthModal({ open, onEmailSubmit }: AuthModalProps) {
       aria-modal="true"
       aria-labelledby="auth-gate-title"
       data-testid="auth-modal"
-      className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/80 p-4"
+      className="safe-pt safe-pb safe-px fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/80 p-4"
     >
       <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#151e31] p-5 shadow-2xl">
         <div className="flex items-center gap-3">

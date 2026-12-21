@@ -42,7 +42,10 @@ export default function HeaderHUD({
   const limitReached = adWatchCount >= REWARDED_AD_DAILY_LIMIT;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0b1120]/95 backdrop-blur-md">
+    <header
+      data-testid="header-hud"
+      className="safe-pt safe-px sticky top-0 z-40 border-b border-white/10 bg-[#0b1120]/95 backdrop-blur-md"
+    >
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4 lg:flex-nowrap lg:gap-4">
         <div className="order-1 flex shrink-0 items-center gap-2.5">
           <button

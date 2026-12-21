@@ -63,7 +63,7 @@ export default function InfoDrawer({
         aria-modal="true"
         aria-label="Profil ve Liderlik Tablosu"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-sm flex-col border-r border-white/10 bg-[#151e31] shadow-2xl"
+        className="safe-pt safe-pb safe-px flex h-full w-full max-w-sm flex-col border-r border-white/10 bg-[#151e31] shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
           <div className="flex items-center gap-2">

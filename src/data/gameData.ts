@@ -26,6 +26,8 @@ export const ADMOB_TEST_REWARDED_AD_UNIT_ID =
   'ca-app-pub-3940256099942544/5224354917';
 export const ADMOB_TEST_INTERSTITIAL_AD_UNIT_ID =
   'ca-app-pub-3940256099942544/1033173712';
+export const ADMOB_TEST_BANNER_AD_UNIT_ID =
+  'ca-app-pub-3940256099942544/6300978111';
 
 // Set VITE_ADMOB_IS_TESTING="false" in .env.production when building for Google Play
 export const ADMOB_IS_TESTING =
@@ -37,6 +39,8 @@ export const ADMOB_PROD_APP_OPEN_AD_UNIT_ID =
 export const ADMOB_PROD_REWARDED_AD_UNIT_ID =
   import.meta.env.VITE_ADMOB_REWARDED_AD_UNIT_ID ||
   'ca-app-pub-6734599859746684/7150201314';
+export const ADMOB_PROD_BANNER_AD_UNIT_ID =
+  import.meta.env.VITE_ADMOB_BANNER_AD_UNIT_ID || '';
 
 // Active unit IDs used at runtime:
 // - Test mode (default): Google official Android test IDs
@@ -48,6 +52,9 @@ export const ADMOB_APP_OPEN_AD_UNIT_ID = ADMOB_IS_TESTING
 export const ADMOB_REWARDED_AD_UNIT_ID = ADMOB_IS_TESTING
   ? ADMOB_TEST_REWARDED_AD_UNIT_ID
   : ADMOB_PROD_REWARDED_AD_UNIT_ID;
+export const ADMOB_BANNER_AD_UNIT_ID = ADMOB_IS_TESTING
+  ? ADMOB_TEST_BANNER_AD_UNIT_ID
+  : ADMOB_PROD_BANNER_AD_UNIT_ID;
 
 export const REWARDED_AD_COOLDOWN_MS = 30_000;
 export const REWARDED_AD_DAILY_LIMIT = 10;

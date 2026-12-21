@@ -15,6 +15,22 @@ export default defineConfig(() => {
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
+        buildStart(): void {
+          if (process.env.VITE_ADMOB_IS_TESTING === 'true') return;
+          const unitVars = [
+            'VITE_ADMOB_BANNER_AD_UNIT_ID',
+            'VITE_ADMOB_APP_OPEN_AD_UNIT_ID',
+            'VITE_ADMOB_REWARDED_AD_UNIT_ID',
+          ];
+          for (const key of unitVars) {
+            const val = (process.env[key] || '').trim();
+            if (val.startsWith('ca-app-pub-3940256099942544')) {
+              throw new Error(
+                `Refusing production build: ${key} uses a Google test ad unit ID (${val}).`
+              );
+            }
+          }
+        },
         closeBundle(error?: Error): void {
           if (error) {
             return;

@@ -6,6 +6,7 @@ import {
   BannerAdPosition,
   BannerAdSize,
   RewardAdPluginEvents,
+  type AdMobBannerSize,
   type AdMobRewardItem,
 } from '@capacitor-community/admob';
 import {
@@ -14,6 +15,7 @@ import {
   ADMOB_BANNER_AD_UNIT_ID,
   ADMOB_IS_TESTING,
   ADMOB_PROD_APP_OPEN_AD_UNIT_ID,
+  ADMOB_PROD_BANNER_AD_UNIT_ID,
   ADMOB_PROD_REWARDED_AD_UNIT_ID,
   ADMOB_REWARDED_AD_UNIT_ID,
 } from '../data/gameData';
@@ -40,7 +42,14 @@ const REWARDED_DISMISS_GRACE_MS = 1500;
 let initialized = false;
 let initPromise: Promise<boolean> | null = null;
 let appOpenAttemptedThisSession = false;
+let fullscreenAdActive = false;
 let rewardedAdInFlight: Promise<RewardedAdShowResult> | null = null;
+
+let bannerShown = false;
+let bannerHeightPx = 0;
+let bannerShowPromise: Promise<boolean> | null = null;
+let bannerListenersRegistered = false;
+let bannerListenerPromise: Promise<void> | null = null;
 
 export function isNativeAdMobAvailable(): boolean {
   try {
@@ -54,9 +63,33 @@ export function isRewardedAdBusy(): boolean {
   return rewardedAdInFlight !== null;
 }
 
+export function getBannerHeightPx(): number {
+  return bannerHeightPx;
+}
+
+export function isBannerAdVisible(): boolean {
+  return bannerShown;
+}
+
+function applyBannerTopInset(heightPx: number): void {
+  const normalized = Math.max(
+    0,
+    Math.ceil(Number.isFinite(heightPx) ? heightPx : 0)
+  );
+  bannerHeightPx = normalized;
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.setProperty(
+      '--admob-banner-top',
+      `${normalized}px`
+    );
+  }
+}
+
 export function getAdMobConfig() {
   return {
     appId: ADMOB_ANDROID_APP_ID,
+    bannerAdUnitId: ADMOB_BANNER_AD_UNIT_ID,
+    prodBannerAdUnitId: ADMOB_PROD_BANNER_AD_UNIT_ID,
     appOpenAdUnitId: ADMOB_APP_OPEN_AD_UNIT_ID,
     prodAppOpenAdUnitId: ADMOB_PROD_APP_OPEN_AD_UNIT_ID,
     rewardedAdUnitId: ADMOB_REWARDED_AD_UNIT_ID,
@@ -121,6 +154,113 @@ export async function initializeAdMob(): Promise<boolean> {
   return initPromise;
 }
 
+async function ensureBannerListeners(): Promise<void> {
+  if (bannerListenersRegistered) return;
+  if (bannerListenerPromise) return bannerListenerPromise;
+
+  bannerListenerPromise = (async () => {
+    await AdMob.addListener(
+      BannerAdPluginEvents.SizeChanged,
+      (size: AdMobBannerSize) => {
+        const height = Number(size?.height ?? 0);
+        applyBannerTopInset(height);
+        bannerShown = height > 0;
+      }
+    );
+
+    await AdMob.addListener(BannerAdPluginEvents.Loaded, () => {
+      bannerShown = true;
+      if (bannerHeightPx <= 0 && typeof AdMob.getBannerSize === 'function') {
+        void AdMob.getBannerSize()
+          .then((size) => {
+            if (size && Number(size.height) > 0) {
+              applyBannerTopInset(size.height);
+            }
+          })
+          .catch(() => {});
+      }
+    });
+
+    await AdMob.addListener(BannerAdPluginEvents.FailedToLoad, (err) => {
+      console.warn('AdMob Top Banner failed to load:', err?.message || err);
+      bannerShown = false;
+      applyBannerTopInset(0);
+    });
+
+    bannerListenersRegistered = true;
+  })().catch((err) => {
+    bannerListenerPromise = null;
+    throw err;
+  });
+
+  return bannerListenerPromise;
+}
+
+/**
+ * Displays a native adaptive AdMob banner at TOP_CENTER.
+ * Guarded against duplicate banner creation and duplicate event listeners.
+ * Uses BannerAdPluginEvents.SizeChanged to reserve empty top header padding below status bar/notch.
+ */
+export async function showTopBanner(): Promise<boolean> {
+  if (!isNativeAdMobAvailable()) return false;
+  if (!ADMOB_BANNER_AD_UNIT_ID) return false;
+  if (bannerShown) return true;
+  if (bannerShowPromise) return bannerShowPromise;
+
+  bannerShowPromise = (async () => {
+    try {
+      const sdkReady = await initializeAdMob();
+      if (!sdkReady) {
+        applyBannerTopInset(0);
+        return false;
+      }
+
+      await ensureBannerListeners();
+
+      await AdMob.showBanner({
+        adId: ADMOB_BANNER_AD_UNIT_ID,
+        adSize: BannerAdSize.ADAPTIVE_BANNER,
+        position: BannerAdPosition.TOP_CENTER,
+        margin: 0,
+        isTesting: ADMOB_IS_TESTING,
+      });
+
+      bannerShown = true;
+      return true;
+    } catch (err) {
+      console.warn('Failed to show AdMob Top Banner, continuing normally:', err);
+      bannerShown = false;
+      applyBannerTopInset(0);
+      return false;
+    } finally {
+      bannerShowPromise = null;
+    }
+  })();
+
+  return bannerShowPromise;
+}
+
+export async function hideTopBanner(): Promise<void> {
+  applyBannerTopInset(0);
+  if (!isNativeAdMobAvailable() || !bannerShown) return;
+  try {
+    await AdMob.hideBanner();
+  } catch {
+    // ignore
+  }
+}
+
+export async function removeTopBanner(): Promise<void> {
+  bannerShown = false;
+  applyBannerTopInset(0);
+  if (!isNativeAdMobAvailable()) return;
+  try {
+    await AdMob.removeBanner();
+  } catch {
+    // ignore
+  }
+}
+
 /**
  * Shows a persistent adaptive banner at the top of the native app.
  * In test mode this uses Google's official Android banner test unit.
@@ -167,11 +307,18 @@ export async function showBannerAdOnLaunch(
 /**
  * Loads and displays a Google AdMob App Open ad on Android launch.
  * Never throws or blocks game startup if an ad fails to load or times out.
- * Enforces a short launch window so slow ads never interrupt gameplay later.
+ * Never shows over another fullscreen ad.
  */
 export async function showAppOpenAdOnLaunch(): Promise<AppOpenAdResult> {
   if (appOpenAttemptedThisSession) {
     return { shown: false, simulated: false };
+  }
+  if (fullscreenAdActive || rewardedAdInFlight !== null) {
+    return {
+      shown: false,
+      simulated: false,
+      error: 'Another fullscreen ad is already active',
+    };
   }
   appOpenAttemptedThisSession = true;
 
@@ -199,6 +346,16 @@ export async function showAppOpenAdOnLaunch(): Promise<AppOpenAdResult> {
     };
   }
 
+  if (fullscreenAdActive || rewardedAdInFlight !== null) {
+    return {
+      shown: false,
+      simulated: false,
+      error: 'Another fullscreen ad is already active',
+    };
+  }
+
+  fullscreenAdActive = true;
+
   return new Promise<AppOpenAdResult>((resolve) => {
     let settled = false;
     let opened = false;
@@ -213,6 +370,7 @@ export async function showAppOpenAdOnLaunch(): Promise<AppOpenAdResult> {
     const finish = (result: AppOpenAdResult) => {
       if (settled) return;
       settled = true;
+      fullscreenAdActive = false;
       clearTimeout(loadGuardTimer);
       cleanup();
       resolve(result);
@@ -281,13 +439,15 @@ export async function showAppOpenAdOnLaunch(): Promise<AppOpenAdResult> {
 export async function showRewardedAd(
   onWebPreviewProgress?: (remainingSeconds: number) => void
 ): Promise<RewardedAdShowResult> {
-  if (rewardedAdInFlight) {
+  if (rewardedAdInFlight || fullscreenAdActive) {
     return {
       rewarded: false,
       simulated: false,
       error: 'Zaten bir reklam açılıyor, lütfen bekle.',
     };
   }
+
+  fullscreenAdActive = true;
 
   const runTask = async (): Promise<RewardedAdShowResult> => {
     if (!isNativeAdMobAvailable()) {
@@ -459,6 +619,7 @@ export async function showRewardedAd(
 
   rewardedAdInFlight = runTask().finally(() => {
     rewardedAdInFlight = null;
+    fullscreenAdActive = false;
   });
 
   return rewardedAdInFlight;

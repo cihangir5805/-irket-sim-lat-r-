@@ -9,7 +9,7 @@ Modular React + TypeScript + Vite + Tailwind CSS v4 business simulation game wit
 - `src/utils/gameLogic.ts` — Simulation tick, quests, leaderboard, and mini-game scoring
 - `src/services/firebase.ts` — Firebase App, named Firestore database, and Email Auth initialization
 - `src/services/onlineService.ts` — Live sync for presence, chat, friendships, clans, and cloud saves
-- `src/services/admob.ts` — Native AdMob wrapper (`AdMob.initialize`, `loadAppOpen` / `showAppOpen`, `prepareRewardVideoAd` / `showRewardVideoAd`) with non-blocking launch failure fallback
+- `src/services/admob.ts` — Native AdMob wrapper (`AdMob.initialize`, `showTopBanner`, `loadAppOpen` / `showAppOpen`, `prepareRewardVideoAd` / `showRewardVideoAd`) with non-blocking launch failure fallback and safe-area top banner layout tracking
 - `src/components/` — Modular React UI components
 - `android/` — Generated Capacitor Android project configured with `APPLICATION_ID`, `AD_ID`, `ACCESS_NETWORK_STATE`, ProGuard rules, and `targetSdkVersion`
 - `capacitor.config.ts` — Capacitor app ID (`com.companysimulator.game`), app name, and AdMob App ID
@@ -19,21 +19,25 @@ Modular React + TypeScript + Vite + Tailwind CSS v4 business simulation game wit
 ### Configured IDs
 - **Android App ID** (in `android/app/src/main/AndroidManifest.xml`, `capacitor.config.ts`, `src/data/gameData.ts`):
   `ca-app-pub-6734599859746684~8228313411`
+- **Production Banner Ad Unit ID**:
+  `ca-app-pub-6734599859746684/9978780295`
 - **Production App Open Ad Unit ID**:
   `ca-app-pub-6734599859746684/8209800418`
 - **Production Rewarded Ad Unit ID**:
   `ca-app-pub-6734599859746684/7150201314`
 
-### Development & Testing (Active by Default)
-While `VITE_ADMOB_IS_TESTING` is not `"false"`, the Android app automatically initializes the Google Mobile Ads SDK with `initializeForTesting: true` and uses **Google's official Android test ad unit IDs**:
+### Development & Testing (Automatic in `npm run dev` / Debug Builds)
+During local development (`npm run dev`, `.env.development`) and automated test runs, `ADMOB_IS_TESTING` is always forced to `true` (`initializeForTesting: true`) and uses **Google's official Android test ad unit IDs**:
+- **Test Banner Ad Unit ID**: `ca-app-pub-3940256099942544/6300978111`
 - **Test App Open Ad Unit ID**: `ca-app-pub-3940256099942544/9257395921`
 - **Test Rewarded Ad Unit ID**: `ca-app-pub-3940256099942544/5224354917`
 
-### Production Release Overrides (`.env.production`)
-Before building the final Google Play APK/AAB, create `.env.production` (do not commit secrets) with:
+### Production Release Configuration (`.env.production`)
+`.env.production` configures production builds (`npm run build` / signed release APK & AAB) with `VITE_ADMOB_IS_TESTING="false"` and the exact production AdMob IDs:
 ```bash
 VITE_ADMOB_IS_TESTING="false"
 VITE_ADMOB_APP_ID="ca-app-pub-6734599859746684~8228313411"
+VITE_ADMOB_BANNER_AD_UNIT_ID="ca-app-pub-6734599859746684/9978780295"
 VITE_ADMOB_APP_OPEN_AD_UNIT_ID="ca-app-pub-6734599859746684/8209800418"
 VITE_ADMOB_REWARDED_AD_UNIT_ID="ca-app-pub-6734599859746684/7150201314"
 ```
@@ -43,6 +47,7 @@ VITE_ADMOB_REWARDED_AD_UNIT_ID="ca-app-pub-6734599859746684/7150201314"
 ### Option A: Automatic APK Build on GitHub Actions (`.github/workflows/android-apk.yml`)
 1. In your GitHub repository, open **Settings → Secrets and variables → Actions** and add:
    - `ADMOB_APP_ID` = `ca-app-pub-6734599859746684~8228313411`
+   - `ADMOB_BANNER_AD_UNIT_ID` = `ca-app-pub-6734599859746684/9978780295`
    - `ADMOB_APP_OPEN_AD_UNIT_ID` = `ca-app-pub-6734599859746684/8209800418`
    - `ADMOB_REWARDED_AD_UNIT_ID` = `ca-app-pub-6734599859746684/7150201314`
    - `ADMOB_IS_TESTING` = `"true"` for Google test ads, or `"false"` for live production ads

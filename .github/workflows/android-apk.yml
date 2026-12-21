@@ -39,8 +39,6 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
@@ -49,22 +47,37 @@ jobs:
         id: env_config
         env:
           SECRET_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          SECRET_BANNER_ID: ${{ secrets.ADMOB_BANNER_AD_UNIT_ID }}
           SECRET_APP_OPEN_ID: ${{ secrets.ADMOB_APP_OPEN_AD_UNIT_ID }}
           SECRET_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_AD_UNIT_ID }}
-          SECRET_BANNER_ID: ${{ secrets.ADMOB_BANNER_AD_UNIT_ID }}
           SECRET_IS_TESTING: ${{ secrets.ADMOB_IS_TESTING }}
           INPUT_IS_TESTING: ${{ github.event.inputs.admob_is_testing }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          APP_ID="${SECRET_APP_ID:-ca-app-pub-6734599859746684~8228313411}"
-          REWARDED_ID="${SECRET_REWARDED_ID:-ca-app-pub-6734599859746684/7150201314}"
-          APP_OPEN_ID="${SECRET_APP_OPEN_ID:-ca-app-pub-6734599859746684/8209800418}"
-          BANNER_ID="${SECRET_BANNER_ID:-}"
+          CLEAN_APP_ID="${SECRET_APP_ID//[[:space:]]/}"
+          CLEAN_BANNER_ID="${SECRET_BANNER_ID//[[:space:]]/}"
+          CLEAN_REWARDED_ID="${SECRET_REWARDED_ID//[[:space:]]/}"
+          CLEAN_APP_OPEN_ID="${SECRET_APP_OPEN_ID//[[:space:]]/}"
+          CLEAN_SECRET_IS_TESTING="${SECRET_IS_TESTING//[[:space:]]/}"
+          CLEAN_SECRET_IS_TESTING="${CLEAN_SECRET_IS_TESTING,,}"
+          CLEAN_INPUT_IS_TESTING="${INPUT_IS_TESTING//[[:space:]]/}"
+          CLEAN_INPUT_IS_TESTING="${CLEAN_INPUT_IS_TESTING,,}"
+          CLEAN_KEYSTORE_B64="${KEYSTORE_BASE64//[[:space:]]/}"
+
+          APP_ID="${CLEAN_APP_ID:-ca-app-pub-6734599859746684~8228313411}"
+          BANNER_ID="${CLEAN_BANNER_ID:-ca-app-pub-6734599859746684/9978780295}"
+          REWARDED_ID="${CLEAN_REWARDED_ID:-ca-app-pub-6734599859746684/7150201314}"
+          APP_OPEN_ID="${CLEAN_APP_OPEN_ID:-ca-app-pub-6734599859746684/8209800418}"
 
           if [[ ! "$APP_ID" =~ ^ca-app-pub-[0-9]+~[0-9]+$ ]]; then
             echo "ERROR: Invalid ADMOB_APP_ID format ($APP_ID). Expected ca-app-pub-XXXX~YYYY"
+            exit 1
+          fi
+
+          if [[ ! "$BANNER_ID" =~ ^ca-app-pub-[0-9]+/[0-9]+$ ]]; then
+            echo "ERROR: Invalid ADMOB_BANNER_AD_UNIT_ID format ($BANNER_ID). Expected ca-app-pub-XXXX/YYYY"
             exit 1
           fi
 
@@ -78,34 +91,42 @@ jobs:
             exit 1
           fi
 
-          if [ -n "$BANNER_ID" ] && [[ ! "$BANNER_ID" =~ ^ca-app-pub-[0-9]+/[0-9]+$ ]]; then
-            echo "ERROR: Invalid ADMOB_BANNER_AD_UNIT_ID format ($BANNER_ID). Expected ca-app-pub-XXXX/YYYY"
-            exit 1
-          fi
+          # Guard against Google test unit IDs in production secrets
+          for UNIT_VAR in "$BANNER_ID" "$REWARDED_ID" "$APP_OPEN_ID"; do
+            if [[ "$UNIT_VAR" == ca-app-pub-3940256099942544* ]]; then
+              echo "ERROR: Google test Ad Unit ID ($UNIT_VAR) cannot be used as a production AdMob secret."
+              exit 1
+            fi
+          done
 
-          # Precedence:
+          # Debug APK mode precedence:
           # 1. Explicit workflow_dispatch choice ('true' or 'false'; 'auto'/empty never overrides)
           # 2. Repository/Environment Secret ADMOB_IS_TESTING ('true' or 'false')
-          # 3. Default 'true' (development/push builds use Google test ads by default)
-          if [ "$INPUT_IS_TESTING" = "true" ] || [ "$INPUT_IS_TESTING" = "false" ]; then
-            IS_TESTING="$INPUT_IS_TESTING"
-          elif [ "$SECRET_IS_TESTING" = "true" ] || [ "$SECRET_IS_TESTING" = "false" ]; then
-            IS_TESTING="$SECRET_IS_TESTING"
+          # 3. Default 'true' (development/push debug APKs use Google test ads by default)
+          if [ "$CLEAN_INPUT_IS_TESTING" = "true" ] || [ "$CLEAN_INPUT_IS_TESTING" = "false" ]; then
+            IS_TESTING="$CLEAN_INPUT_IS_TESTING"
+          elif [ "$CLEAN_SECRET_IS_TESTING" = "true" ] || [ "$CLEAN_SECRET_IS_TESTING" = "false" ]; then
+            IS_TESTING="$CLEAN_SECRET_IS_TESTING"
           else
             IS_TESTING="true"
           fi
 
-          if [ "$IS_TESTING" = "false" ] && [ -z "$APP_OPEN_ID" ]; then
-            echo "::warning::Production mode enabled (VITE_ADMOB_IS_TESTING=false), but ADMOB_APP_OPEN_AD_UNIT_ID secret is not set. App Open ads will be skipped rather than using Google test IDs."
+          # Signed Release APK & Play Store AAB always use production mode ('false') unless manually forced to 'true'
+          if [ "$CLEAN_INPUT_IS_TESTING" = "true" ]; then
+            RELEASE_IS_TESTING="true"
+          else
+            RELEASE_IS_TESTING="false"
           fi
 
-          cat > .env <<EOF
-          VITE_ADMOB_APP_ID="$APP_ID"
-          VITE_ADMOB_APP_OPEN_AD_UNIT_ID="$APP_OPEN_ID"
-          VITE_ADMOB_REWARDED_AD_UNIT_ID="$REWARDED_ID"
-          VITE_ADMOB_BANNER_AD_UNIT_ID="$BANNER_ID"
-          VITE_ADMOB_IS_TESTING="$IS_TESTING"
-          EOF
+          {
+            echo "VITE_ADMOB_APP_ID=$APP_ID"
+            echo "VITE_ADMOB_BANNER_AD_UNIT_ID=$BANNER_ID"
+            echo "VITE_ADMOB_APP_OPEN_AD_UNIT_ID=$APP_OPEN_ID"
+            echo "VITE_ADMOB_REWARDED_AD_UNIT_ID=$REWARDED_ID"
+          } >> "$GITHUB_ENV"
+
+          echo "is_testing=$IS_TESTING" >> "$GITHUB_OUTPUT"
+          echo "release_is_testing=$RELEASE_IS_TESTING" >> "$GITHUB_OUTPUT"
 
           # Keep AndroidManifest.xml AdMob App ID synced safely with secret if customized
           TARGET_APP_ID="$APP_ID" node -e '
@@ -123,21 +144,23 @@ jobs:
             fs.writeFileSync(p, updated, "utf8");
           '
 
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ]; then
+          if [ -n "$CLEAN_KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ]; then
             echo "has_signing=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_signing=false" >> "$GITHUB_OUTPUT"
           fi
 
-          echo "Configured AdMob build (VITE_ADMOB_IS_TESTING=${IS_TESTING}, APP_OPEN_CONFIGURED=$([ -n "$APP_OPEN_ID" ] && echo yes || echo no), BANNER_CONFIGURED=$([ -n "$BANNER_ID" ] && echo yes || echo no))"
+          echo "Configured AdMob build (DEBUG_IS_TESTING=${IS_TESTING}, RELEASE_IS_TESTING=${RELEASE_IS_TESTING}, BANNER_CONFIGURED=yes, APP_OPEN_CONFIGURED=yes, REWARDED_CONFIGURED=yes)"
 
-      - name: Type-check and build web bundle
+      - name: Type-check and build debug web bundle
+        env:
+          VITE_ADMOB_IS_TESTING: ${{ steps.env_config.outputs.is_testing }}
         run: |
           npm run lint
           npm run build
           rm -rf dist/assets/aistudio
 
-      - name: Sync Capacitor Android project
+      - name: Sync Capacitor Android project (Debug)
         run: npx cap sync android
 
       - name: Build Debug APK
@@ -149,14 +172,22 @@ jobs:
       - name: Build Signed Release APK & Play Store AAB (if keystore secrets are set)
         if: steps.env_config.outputs.has_signing == 'true'
         env:
+          VITE_ADMOB_IS_TESTING: ${{ steps.env_config.outputs.release_is_testing }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          npm run build
+          rm -rf dist/assets/aistudio
+          if [ "$VITE_ADMOB_IS_TESTING" = "false" ] && grep -q "ca-app-pub-3940256099942544" dist/assets/*.js; then
+            echo "ERROR: Google test Ad Unit ID detected in production bundle!"
+            exit 1
+          fi
+          npx cap sync android
           KEYSTORE_PATH="${{ runner.temp }}/release-keystore.jks"
           trap 'rm -f "$KEYSTORE_PATH"' EXIT
-          echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
           cd android
           ./gradlew assembleRelease bundleRelease --no-daemon \
             -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \

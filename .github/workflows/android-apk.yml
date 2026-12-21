@@ -51,6 +51,7 @@ jobs:
           SECRET_APP_ID: ${{ secrets.ADMOB_APP_ID }}
           SECRET_APP_OPEN_ID: ${{ secrets.ADMOB_APP_OPEN_AD_UNIT_ID }}
           SECRET_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_AD_UNIT_ID }}
+          SECRET_BANNER_ID: ${{ secrets.ADMOB_BANNER_AD_UNIT_ID }}
           SECRET_IS_TESTING: ${{ secrets.ADMOB_IS_TESTING }}
           INPUT_IS_TESTING: ${{ github.event.inputs.admob_is_testing }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -60,6 +61,7 @@ jobs:
           APP_ID="${SECRET_APP_ID:-ca-app-pub-6734599859746684~8228313411}"
           REWARDED_ID="${SECRET_REWARDED_ID:-ca-app-pub-6734599859746684/7150201314}"
           APP_OPEN_ID="${SECRET_APP_OPEN_ID:-ca-app-pub-6734599859746684/8209800418}"
+          BANNER_ID="${SECRET_BANNER_ID:-}"
 
           if [[ ! "$APP_ID" =~ ^ca-app-pub-[0-9]+~[0-9]+$ ]]; then
             echo "ERROR: Invalid ADMOB_APP_ID format ($APP_ID). Expected ca-app-pub-XXXX~YYYY"
@@ -73,6 +75,11 @@ jobs:
 
           if [[ ! "$APP_OPEN_ID" =~ ^ca-app-pub-[0-9]+/[0-9]+$ ]]; then
             echo "ERROR: Invalid ADMOB_APP_OPEN_AD_UNIT_ID format ($APP_OPEN_ID). Expected ca-app-pub-XXXX/YYYY"
+            exit 1
+          fi
+
+          if [ -n "$BANNER_ID" ] && [[ ! "$BANNER_ID" =~ ^ca-app-pub-[0-9]+/[0-9]+$ ]]; then
+            echo "ERROR: Invalid ADMOB_BANNER_AD_UNIT_ID format ($BANNER_ID). Expected ca-app-pub-XXXX/YYYY"
             exit 1
           fi
 
@@ -96,6 +103,7 @@ jobs:
           VITE_ADMOB_APP_ID="$APP_ID"
           VITE_ADMOB_APP_OPEN_AD_UNIT_ID="$APP_OPEN_ID"
           VITE_ADMOB_REWARDED_AD_UNIT_ID="$REWARDED_ID"
+          VITE_ADMOB_BANNER_AD_UNIT_ID="$BANNER_ID"
           VITE_ADMOB_IS_TESTING="$IS_TESTING"
           EOF
 
@@ -121,7 +129,7 @@ jobs:
             echo "has_signing=false" >> "$GITHUB_OUTPUT"
           fi
 
-          echo "Configured AdMob build (VITE_ADMOB_IS_TESTING=${IS_TESTING}, APP_OPEN_CONFIGURED=$([ -n "$APP_OPEN_ID" ] && echo yes || echo no))"
+          echo "Configured AdMob build (VITE_ADMOB_IS_TESTING=${IS_TESTING}, APP_OPEN_CONFIGURED=$([ -n "$APP_OPEN_ID" ] && echo yes || echo no), BANNER_CONFIGURED=$([ -n "$BANNER_ID" ] && echo yes || echo no))"
 
       - name: Type-check and build web bundle
         run: |

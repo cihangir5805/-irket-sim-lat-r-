@@ -2,12 +2,16 @@ import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import {
   AdMob,
   AppOpenAdPluginEvents,
+  BannerAdPluginEvents,
+  BannerAdPosition,
+  BannerAdSize,
   RewardAdPluginEvents,
   type AdMobRewardItem,
 } from '@capacitor-community/admob';
 import {
   ADMOB_ANDROID_APP_ID,
   ADMOB_APP_OPEN_AD_UNIT_ID,
+  ADMOB_BANNER_AD_UNIT_ID,
   ADMOB_IS_TESTING,
   ADMOB_PROD_APP_OPEN_AD_UNIT_ID,
   ADMOB_PROD_REWARDED_AD_UNIT_ID,
@@ -115,6 +119,49 @@ export async function initializeAdMob(): Promise<boolean> {
   })();
 
   return initPromise;
+}
+
+/**
+ * Shows a persistent adaptive banner at the top of the native app.
+ * In test mode this uses Google's official Android banner test unit.
+ */
+export async function showBannerAdOnLaunch(
+  onHeightChange?: (height: number) => void
+): Promise<() => void> {
+  if (!isNativeAdMobAvailable() || !ADMOB_BANNER_AD_UNIT_ID) {
+    return () => {};
+  }
+
+  const sdkReady = await initializeAdMob();
+  if (!sdkReady) return () => {};
+
+  const handles = await Promise.all([
+    AdMob.addListener(BannerAdPluginEvents.SizeChanged, (size) => {
+      onHeightChange?.(size.height);
+    }),
+    AdMob.addListener(BannerAdPluginEvents.FailedToLoad, (err) => {
+      console.warn('AdMob banner failed to load:', err?.message || err);
+    }),
+  ]);
+
+  try {
+    await AdMob.showBanner({
+      adId: ADMOB_BANNER_AD_UNIT_ID,
+      adSize: BannerAdSize.ADAPTIVE_BANNER,
+      position: BannerAdPosition.TOP_CENTER,
+      margin: 0,
+      isTesting: ADMOB_IS_TESTING,
+    });
+  } catch (err) {
+    handles.forEach((handle) => handle.remove().catch(() => {}));
+    console.warn('AdMob banner could not be shown:', err);
+    return () => {};
+  }
+
+  return () => {
+    handles.forEach((handle) => handle.remove().catch(() => {}));
+    void AdMob.removeBanner().catch(() => {});
+  };
 }
 
 /**

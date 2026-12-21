@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       admob_is_testing:
-        description: "AdMob mode: 'auto' (use ADMOB_IS_TESTING secret or 'true' default), 'true' (test ads), 'false' (production ads)"
+        description: "AdMob mode: 'auto' (Debug=true test ads, Signed Release=false prod ads), 'true' (test), 'false' (prod)"
         required: false
         type: choice
         default: "auto"
@@ -39,6 +39,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
@@ -99,14 +101,10 @@ jobs:
             fi
           done
 
-          # Debug APK mode precedence:
-          # 1. Explicit workflow_dispatch choice ('true' or 'false'; 'auto'/empty never overrides)
-          # 2. Repository/Environment Secret ADMOB_IS_TESTING ('true' or 'false')
-          # 3. Default 'true' (development/push debug APKs use Google test ads by default)
+          # Keep Debug APK in AdMob test mode ('true') on automatic runs so production AdMob mode ('false')
+          # applies only to the signed Release APK/AAB build unless explicitly overridden via workflow_dispatch.
           if [ "$CLEAN_INPUT_IS_TESTING" = "true" ] || [ "$CLEAN_INPUT_IS_TESTING" = "false" ]; then
             IS_TESTING="$CLEAN_INPUT_IS_TESTING"
-          elif [ "$CLEAN_SECRET_IS_TESTING" = "true" ] || [ "$CLEAN_SECRET_IS_TESTING" = "false" ]; then
-            IS_TESTING="$CLEAN_SECRET_IS_TESTING"
           else
             IS_TESTING="true"
           fi

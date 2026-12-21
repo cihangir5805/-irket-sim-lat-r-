@@ -9,7 +9,6 @@ import {
 import AdsTab from './components/AdsTab';
 import AuthModal from './components/AuthModal';
 import BottomSheet from './components/BottomSheet';
-import EntryAdModal from './components/EntryAdModal';
 import HeaderHUD from './components/HeaderHUD';
 import InfoDrawer from './components/InfoDrawer';
 import LogisticsTab from './components/LogisticsTab';
@@ -32,11 +31,7 @@ import {
   SAVE_STORAGE_KEY,
   TOP_TABS,
 } from './data/gameData';
-import {
-  isNativeAdMobAvailable,
-  showAppOpenAdOnLaunch,
-  showRewardedAd,
-} from './services/admob';
+import { showBannerAdOnLaunch, showRewardedAd } from './services/admob';
 import { createOnlineService } from './services/onlineService';
 import type {
   Clan,
@@ -106,8 +101,6 @@ export default function App() {
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [topAdBusy, setTopAdBusy] = useState(false);
   const [topAdPreviewSec, setTopAdPreviewSec] = useState(0);
-  const [entryAdOpen, setEntryAdOpen] = useState(() => !isNativeAdMobAvailable());
-  const [entryAdSeconds, setEntryAdSeconds] = useState(5);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const canFullscreen =
     typeof document !== 'undefined' && !!document.documentElement.requestFullscreen;
@@ -130,7 +123,6 @@ export default function App() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onlineRef = useRef<ReturnType<typeof createOnlineService> | null>(null);
   const cloudSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const entryAdShownRef = useRef(false);
 
   useEffect(() => {
     stateRef.current = state;
@@ -262,30 +254,28 @@ export default function App() {
     };
   }, [mutateState]);
 
-  // Initialize AdMob & show real App Open ad once on Android launch (never block startup on failure)
+  // Show a persistent banner at the top on Android; never interrupt startup.
   useEffect(() => {
-    if (entryAdShownRef.current) return;
-    entryAdShownRef.current = true;
+    let disposed = false;
+    let cleanupBanner: (() => void) | undefined;
 
-    if (isNativeAdMobAvailable()) {
-      setEntryAdOpen(false);
-      void showAppOpenAdOnLaunch();
-      return;
-    }
-
-    setEntryAdOpen(true);
-    setEntryAdSeconds(5);
-    let remaining = 5;
-    const timer = setInterval(() => {
-      remaining -= 1;
-      setEntryAdSeconds(Math.max(0, remaining));
-      if (remaining <= 0) {
-        clearInterval(timer);
-        setTimeout(() => setEntryAdOpen(false), 450);
+    void showBannerAdOnLaunch((height) => {
+      if (!disposed) {
+        document.documentElement.style.setProperty(
+          '--admob-banner-height',
+          `${height}px`
+        );
       }
-    }, 1000);
+    }).then((cleanup) => {
+      if (disposed) cleanup();
+      else cleanupBanner = cleanup;
+    });
 
-    return () => clearInterval(timer);
+    return () => {
+      disposed = true;
+      cleanupBanner?.();
+      document.documentElement.style.removeProperty('--admob-banner-height');
+    };
   }, []);
 
   // Open difficulty sheet once ready if not chosen yet
@@ -1134,7 +1124,10 @@ export default function App() {
   const adWatchCount = getDailyAdWatchCount(state);
 
   return (
-    <div className="min-h-screen bg-[#0b1120] text-slate-100">
+    <div
+      className="min-h-screen bg-[#0b1120] text-slate-100"
+      style={{ paddingTop: 'var(--admob-banner-height, 0px)' }}
+    >
       <HeaderHUD
         money={state.money}
         incomePerSec={incomePerSec}
@@ -1396,13 +1389,6 @@ export default function App() {
       <AuthModal
         open={authReady && !isSignedIn && !guestMode}
         onEmailSubmit={handleEmailSubmit}
-      />
-
-      <EntryAdModal
-        open={entryAdOpen}
-        secondsLeft={entryAdSeconds}
-        totalSeconds={5}
-        onContinue={() => setEntryAdOpen(false)}
       />
 
       <MiniGameModal

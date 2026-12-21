@@ -53,6 +53,7 @@ jobs:
           SECRET_APP_OPEN_ID: ${{ secrets.ADMOB_APP_OPEN_AD_UNIT_ID }}
           SECRET_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_AD_UNIT_ID }}
           SECRET_IS_TESTING: ${{ secrets.ADMOB_IS_TESTING }}
+          SECRET_VITE_IS_TESTING: ${{ secrets.VITE_ADMOB_IS_TESTING }}
           INPUT_IS_TESTING: ${{ github.event.inputs.admob_is_testing }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -62,7 +63,8 @@ jobs:
           CLEAN_BANNER_ID="${SECRET_BANNER_ID//[[:space:]]/}"
           CLEAN_REWARDED_ID="${SECRET_REWARDED_ID//[[:space:]]/}"
           CLEAN_APP_OPEN_ID="${SECRET_APP_OPEN_ID//[[:space:]]/}"
-          CLEAN_SECRET_IS_TESTING="${SECRET_IS_TESTING//[[:space:]]/}"
+          CLEAN_SECRET_IS_TESTING="${SECRET_VITE_IS_TESTING:-$SECRET_IS_TESTING}"
+          CLEAN_SECRET_IS_TESTING="${CLEAN_SECRET_IS_TESTING//[[:space:]]/}"
           CLEAN_SECRET_IS_TESTING="${CLEAN_SECRET_IS_TESTING,,}"
           CLEAN_INPUT_IS_TESTING="${INPUT_IS_TESTING//[[:space:]]/}"
           CLEAN_INPUT_IS_TESTING="${CLEAN_INPUT_IS_TESTING,,}"
@@ -146,6 +148,7 @@ jobs:
             echo "has_signing=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_signing=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Signed Release APK/AAB skipped unless ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, and ANDROID_KEY_ALIAS secrets are configured."
           fi
 
           echo "Configured AdMob build (DEBUG_IS_TESTING=${IS_TESTING}, RELEASE_IS_TESTING=${RELEASE_IS_TESTING}, BANNER_CONFIGURED=yes, APP_OPEN_CONFIGURED=yes, REWARDED_CONFIGURED=yes)"

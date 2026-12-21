@@ -43,13 +43,17 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Configure AdMob environment from GitHub Secrets
+      - name: Configure AdMob & signing environment from GitHub Secrets
+        id: env_config
         env:
           SECRET_APP_ID: ${{ secrets.ADMOB_APP_ID }}
           SECRET_APP_OPEN_ID: ${{ secrets.ADMOB_APP_OPEN_AD_UNIT_ID }}
           SECRET_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_AD_UNIT_ID }}
           SECRET_IS_TESTING: ${{ secrets.ADMOB_IS_TESTING }}
           INPUT_IS_TESTING: ${{ github.event.inputs.admob_is_testing }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           APP_ID="${SECRET_APP_ID:-ca-app-pub-6734599859746684~8228313411}"
           REWARDED_ID="${SECRET_REWARDED_ID:-ca-app-pub-6734599859746684/7150201314}"
@@ -109,6 +113,12 @@ jobs:
             fs.writeFileSync(p, updated, "utf8");
           '
 
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ]; then
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+          fi
+
           echo "Configured AdMob build (VITE_ADMOB_IS_TESTING=${IS_TESTING}, APP_OPEN_CONFIGURED=$([ -n "$APP_OPEN_ID" ] && echo yes || echo no))"
 
       - name: Type-check and build web bundle
@@ -127,21 +137,22 @@ jobs:
           ./gradlew assembleDebug --no-daemon
 
       - name: Build Signed Release APK & Play Store AAB (if keystore secrets are set)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' }}
+        if: steps.env_config.outputs.has_signing == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release-keystore.jks
+          KEYSTORE_PATH="${{ runner.temp }}/release-keystore.jks"
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+          echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
           cd android
           ./gradlew assembleRelease bundleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="${{ github.workspace }}/android/app/release-keystore.jks" \
+            -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
             -Pandroid.injected.signing.key.password="$KEY_PASS"
-          rm -f app/release-keystore.jks
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -150,7 +161,7 @@ jobs:
           path: android/app/build/outputs/apk/debug/*.apk
 
       - name: Upload Signed Release APK & AAB artifacts
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: steps.env_config.outputs.has_signing == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: company-simulator-release
